@@ -1,4 +1,4 @@
-# Climbing Trainer (working name)
+# CruxWork
 
 An Android app that builds climbing training sessions on the spot. You add the gyms you train at
 (home, your local wall…) with the equipment each one has. When you start a session you pick the
@@ -30,8 +30,8 @@ npx tsc --noEmit
    planned work, and later changes ship as JS through the dev server or `npm run update:dev`.
 3. `npm run build:preview` / `build:prod` and `update:*` work as in sub-tracker.
 
-The development variant installs alongside the normal app as "Climbing Trainer (Dev)",
-`com.hogos.climbingtrainer.dev`, with the `climbingtrainer-dev` scheme.
+The development variant installs alongside the normal app as "CruxWork (Dev)",
+`com.hogos.cruxwork.dev`, with the `cruxwork-dev` scheme.
 
 ## How it works
 
@@ -104,16 +104,9 @@ https://claude.ai/artifact/HeUr9n5yTmLGsyXjuR9oeA (private to the owner).
 
 ## Naming
 
-`climbingtrainer` is a placeholder for the slug, scheme and package. Some ideas for the real name:
+CruxWork (that capitalization; identifiers are lowercase): the work you put in for the crux, the hardest move. The slug and scheme are `cruxwork`, the
+Android package is `com.hogos.cruxwork`. The package is permanent after the first Play upload; the
+display name can change. Not yet checked for Play Store, trademark or domain conflicts. The GitHub
+repo is still `climbing-trainer`.
 
-- **Crux Coach**: the crux is the hardest move, and the app coaches you through yours.
-- **Hangtime**: hangboard-first and about time on the wall; short and memorable.
-- **Beta Builder**: "beta" is climber slang for how to do a route, and the app builds your session beta.
-- **Send Session** / **Sendable**: training to send.
-- **Pulley**: the finger pulleys every climber trains (and worries about).
-- **Chalk Up**: the ritual before every attempt.
-- **Project**: climbers "project" a route; the app is your training project.
-
-Renaming means changing `name`/`slug`/`scheme` in `app.json` and `app.config.ts`, the Android
-package (only before the first Play release), `DATABASE_NAME` (or keep it), and the icon art in
-`scripts/make-icons.mjs`.
+Likely Play Store title: "CruxWork: Climbing Trainer" (26 of 30 characters).

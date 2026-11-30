@@ -33,7 +33,7 @@ dev build. Already in the build:
 
 ### M1 — Scaffold `[x]`
 - [x] Expo SDK 58 project with the sub-tracker EAS setup (`eas.json`, app variants, scripts)
-- [x] Placeholder name `climbingtrainer`, package `com.hogos.climbingtrainer` (+ `.dev`)
+- [x] Name CruxWork, slug `cruxwork`, package `com.hogos.cruxwork` (+ `.dev`)
 - [x] Lint / typecheck / jest, GitHub Actions test workflow
 - [x] Theme (dark-first "chalk & granite", light variant), fonts, icon script
 - [x] Tab shell: Train, Gyms, History, Profile
@@ -74,7 +74,9 @@ dev build. Already in the build:
 
 ### M8 — Polish and release `[ ]`
 - [ ] Backup export / restore (JSON via expo-sharing / expo-document-picker)
-- [ ] Final name (see README "Naming"), icon art, splash, Play Store assets
+- [x] Final name: CruxWork
+- [ ] Check the name for Play Store, trademark and domain conflicts (before the first Play upload)
+- [ ] Icon art, splash, Play Store assets
 - [ ] Privacy policy page (local-only data) like sub-tracker's
 - [ ] First preview build and internal track submission
 - [ ] Optional: rest timer with sound (expo-audio) and notifications
@@ -108,5 +110,7 @@ Otherwise pick the next unchecked item above.
   ship by OTA update.
 - 2026-11-30 — Goal ranking uses up/down buttons instead of drag-to-reorder (accessible, no extra code);
   revisit if wanted.
-- 2026-11-30 — Keep `climbingtrainer` everywhere until the Play Store submission, when the owner picks
-  the name. The Android package can't change after the first Play upload, so decide it before that.
+- 2026-11-30 — Named CruxWork and renamed throughout (slug, scheme, package, database file) before
+  `eas init`. Replaces the earlier plan to keep the placeholder until the Play submission.
+- 2026-11-30 — Display name is "CruxWork"; identifiers stay lowercase `cruxwork`. Likely Play Store title:
+  "CruxWork: Climbing Trainer".

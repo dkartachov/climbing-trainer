@@ -5,20 +5,18 @@
  * `eas.json` sets it for EAS builds, and the `start` and `update:dev` scripts set it for the dev
  * server and EAS updates, which don't read `eas.json`.
  * https://docs.expo.dev/tutorial/eas/multiple-app-variants/
- *
- * `climbingtrainer` is a placeholder name: see "Naming" in README.md before the first release.
  */
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 const IS_DEV = process.env.APP_VARIANT === 'development';
 
-const IDENTIFIER = IS_DEV ? 'com.hogos.climbingtrainer.dev' : 'com.hogos.climbingtrainer';
+const IDENTIFIER = IS_DEV ? 'com.hogos.cruxwork.dev' : 'com.hogos.cruxwork';
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
-  name: IS_DEV ? 'Climbing Trainer (Dev)' : 'Climbing Trainer',
-  slug: 'climbingtrainer',
-  scheme: IS_DEV ? 'climbingtrainer-dev' : 'climbingtrainer',
+  name: IS_DEV ? 'CruxWork (Dev)' : 'CruxWork',
+  slug: 'cruxwork',
+  scheme: IS_DEV ? 'cruxwork-dev' : 'cruxwork',
   android: {
     ...config.android,
     package: IDENTIFIER,

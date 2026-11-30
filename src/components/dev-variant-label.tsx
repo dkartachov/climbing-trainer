@@ -7,7 +7,7 @@ import { Spacing } from '@/constants/theme';
 const DEV_COLOR = '#E8590C';
 
 // The installed app's ID rather than `__DEV__`, which a development build loses when it runs an EAS update.
-const isDevVariant = Application.applicationId === 'com.hogos.climbingtrainer.dev';
+const isDevVariant = Application.applicationId === 'com.hogos.cruxwork.dev';
 
 /**
  * A "DEV" label in the development build, so it can't be mistaken for preview or production. It

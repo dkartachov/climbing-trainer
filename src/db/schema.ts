@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-export const DATABASE_NAME = 'climbingtrainer.db';
+export const DATABASE_NAME = 'cruxwork.db';
 
 /**
  * Each entry migrates the schema from version `index` to `index + 1`.

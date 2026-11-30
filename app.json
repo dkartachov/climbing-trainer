@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "Climbing Trainer",
-    "slug": "climbingtrainer",
+    "name": "CruxWork",
+    "slug": "cruxwork",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "climbingtrainer",
+    "scheme": "cruxwork",
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#111315",
     "android": {
@@ -16,7 +16,7 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.hogos.climbingtrainer",
+      "package": "com.hogos.cruxwork",
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO"
       ]
