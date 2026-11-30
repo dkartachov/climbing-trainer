@@ -37,7 +37,7 @@ dev build. Already in the build:
 - [x] Lint / typecheck / jest, GitHub Actions test workflow
 - [x] Theme (dark-first "chalk & granite", light variant), fonts, icon script
 - [x] Tab shell: Train, Gyms, History, Profile
-- [ ] **Owner:** run `eas init`, put the project ID in `app.json` (`extra.eas.projectId`, `updates.url`)
+- [x] **Owner:** run `eas init`, put the project ID in `app.json` (`extra.eas.projectId`, `updates.url`)
 - [ ] **Owner:** first `npm run build:dev`
 
 ### M2 — Data layer and gyms `[x]`

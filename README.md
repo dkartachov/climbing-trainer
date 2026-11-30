@@ -23,8 +23,7 @@ npx tsc --noEmit
 
 ### First-time setup (owner)
 
-1. `npx eas-cli@latest init`, then put the project ID in `app.json`: `extra.eas.projectId` and
-   `updates.url` (`https://u.expo.dev/<id>`). Both are `REPLACE_WITH_EAS_PROJECT_ID` for now.
+1. Done: the EAS project is linked in `app.json` (`extra.eas.projectId` and `updates.url`).
 2. `npm run build:dev` builds the development client. **Every native module the roadmap needs is
    already installed** (see the table in `docs/ROADMAP.md`). This one build should cover all
    planned work, and later changes ship as JS through the dev server or `npm run update:dev`.
