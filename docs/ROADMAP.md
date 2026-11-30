@@ -108,3 +108,5 @@ Otherwise pick the next unchecked item above.
   ship by OTA update.
 - 2026-11-30 — Goal ranking uses up/down buttons instead of drag-to-reorder (accessible, no extra code);
   revisit if wanted.
+- 2026-11-30 — Keep `climbingtrainer` everywhere until the Play Store submission, when the owner picks
+  the name. The Android package can't change after the first Play upload, so decide it before that.
