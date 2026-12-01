@@ -2,6 +2,8 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { isEquipmentKey, type GymEquipment } from '@/data/equipment';
 
+import { write } from './write';
+
 export type Gym = { id: number; name: string; notes: string; equipment: GymEquipment };
 
 type GymRow = { id: number; name: string; notes: string };
@@ -50,7 +52,7 @@ export type GymInput = { name: string; notes: string; equipment: GymEquipment };
 /** Creates a gym, or replaces an existing one's name, notes and equipment. Returns its id. */
 export async function saveGym(db: SQLiteDatabase, input: GymInput, id?: number): Promise<number> {
   let gymId = id ?? 0;
-  await db.withExclusiveTransactionAsync(async (txn) => {
+  await write(['gyms', 'gym_equipment'], () => db.withExclusiveTransactionAsync(async (txn) => {
     if (id === undefined) {
       const result = await txn.runAsync(
         'INSERT INTO gyms (name, notes, created_at) VALUES (?, ?, ?)',
@@ -72,10 +74,11 @@ export async function saveGym(db: SQLiteDatabase, input: GymInput, id?: number):
         JSON.stringify(options)
       );
     }
-  });
+  }));
   return gymId;
 }
 
 export async function deleteGym(db: SQLiteDatabase, id: number) {
-  await db.runAsync('DELETE FROM gyms WHERE id = ?', id);
+  // Its sessions stay, without a gym.
+  await write(['gyms', 'gym_equipment', 'sessions'], () => db.runAsync('DELETE FROM gyms WHERE id = ?', id));
 }

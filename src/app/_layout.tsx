@@ -7,10 +7,13 @@ import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { DevVariantLabel } from '@/components/dev-variant-label';
+import { ErrorScreen } from '@/components/error-screen';
 import { StackHeader } from '@/components/stack-header';
 import { Colors, FONT_FACES } from '@/constants/theme';
 import { DATABASE_NAME, migrateDbIfNeeded } from '@/db/schema';
 import { applySavedThemePreference, useColorScheme } from '@/lib/theme-preference';
+
+export { ErrorScreen as ErrorBoundary };
 
 applySavedThemePreference();
 
@@ -30,7 +33,7 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <SQLiteProvider databaseName={DATABASE_NAME} onInit={migrateDbIfNeeded} options={{ enableChangeListener: true }}>
+      <SQLiteProvider databaseName={DATABASE_NAME} onInit={migrateDbIfNeeded}>
         <RootNavigator />
       </SQLiteProvider>
     </GestureHandlerRootView>

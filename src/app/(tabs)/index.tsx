@@ -1,5 +1,6 @@
 import { router } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { useSQLiteContext } from 'expo-sqlite';
+import { Alert, StyleSheet, View } from 'react-native';
 
 import { Card } from '@/components/card';
 import { GoalDot } from '@/components/goal-dot';
@@ -13,14 +14,19 @@ import { Radius, Spacing } from '@/constants/theme';
 import { summarizeEquipment } from '@/data/equipment';
 import { GOAL_TEMPLATES } from '@/data/goals';
 import { useActiveSession, useDoneSessions, useGyms, useWeekStats } from '@/db/hooks';
+import { deleteSession, getActiveSession, type Session } from '@/db/sessions';
 import { useTheme } from '@/hooks/use-theme';
+import { useToday } from '@/hooks/use-today';
+import { attempt } from '@/lib/attempt';
 import { resolveCurrentGym, useCurrentGymId } from '@/lib/current-gym';
 import { formatDay, formatDuration, formatLongDay } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
-
+import { sessionMinutes } from '@/lib/session-time';
 
 export default function TrainScreen() {
+  const db = useSQLiteContext();
   const theme = useTheme();
+  const today = useToday();
   const gyms = useGyms();
   const currentGymId = useCurrentGymId();
   const active = useActiveSession();
@@ -28,8 +34,40 @@ export default function TrainScreen() {
   const stats = useWeekStats();
   const gym = gyms ? resolveCurrentGym(gyms, currentGymId) : null;
 
+  const start = async () => {
+    let current: Session | null = null;
+    if (!(await attempt(async () => (current = await getActiveSession(db)), 'Couldn’t start'))) return;
+    if (current) askAboutActive(current);
+    else router.push('/session/new');
+  };
+
+  /** Only one session runs at a time, so the one in progress has to be dealt with first. */
+  const askAboutActive = (session: Session) =>
+    Alert.alert(
+      'A session is in progress',
+      `${GOAL_TEMPLATES[session.goal].label} at ${session.gymName}. Finish or discard it to start a new one.`,
+      [
+        { text: 'Discard', style: 'destructive', onPress: () => confirmDiscard(session) },
+        { text: 'Finish', onPress: () => router.push({ pathname: '/session/finish', params: { id: session.id } }) },
+        { text: 'Resume', onPress: () => router.push({ pathname: '/session/run', params: { id: session.id } }) },
+      ],
+      { cancelable: true }
+    );
+
+  const confirmDiscard = (session: Session) =>
+    Alert.alert('Discard this session?', 'It won’t be saved to your history.', [
+      { text: 'Keep', style: 'cancel' },
+      {
+        text: 'Discard',
+        style: 'destructive',
+        onPress: async () => {
+          if (await attempt(() => deleteSession(db, session.id), 'Couldn’t discard it')) router.push('/session/new');
+        },
+      },
+    ]);
+
   return (
-    <Screen tab eyebrow={formatLongDay(new Date())} title="Ready to train?">
+    <Screen tab eyebrow={formatLongDay(today)} title="Ready to train?">
       {active && (
         <Card highlighted onPress={() => router.push({ pathname: '/session/run', params: { id: active.id } })} accessibilityLabel="Resume session">
           <Text variant="eyebrow" color="tint">
@@ -71,7 +109,7 @@ export default function TrainScreen() {
         disabled={!gym}
         onPress={() => {
           haptic.tap();
-          router.push('/session/new');
+          void start();
         }}
         style={[styles.start, { backgroundColor: theme.tint, opacity: gym ? 1 : 0.45 }]}>
         <View style={styles.startText}>
@@ -100,7 +138,7 @@ export default function TrainScreen() {
                 key={session.id}
                 leading={<GoalDot goal={session.goal} />}
                 title={GOAL_TEMPLATES[session.goal].label}
-                subtitle={`${formatDay(session.startedAt ?? session.createdAt)} · ${session.gymName} · ${session.plannedMinutes} min`}
+                subtitle={`${formatDay(session.startedAt ?? session.createdAt)} · ${session.gymName} · ${formatDuration(sessionMinutes(session))}`}
                 trailing={session.rpe ? `RPE ${session.rpe}` : undefined}
                 divider={i < list.length - 1}
                 onPress={() => router.push({ pathname: '/history/[id]', params: { id: session.id } })}

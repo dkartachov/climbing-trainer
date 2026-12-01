@@ -1,5 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
+import { useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 
 import { BlockHeader } from '@/components/block-header';
@@ -13,10 +14,12 @@ import { getExercise } from '@/data/exercises';
 import { GOAL_TEMPLATES } from '@/data/goals';
 import { useSession, useSessionSets } from '@/db/hooks';
 import { deleteSession } from '@/db/sessions';
+import { attempt } from '@/lib/attempt';
 import { formatDay, formatDuration } from '@/lib/format';
 import { describeDose } from '@/lib/generator/dose';
 import { formatLoad } from '@/lib/progression';
 import { setCount, setsFor } from '@/lib/session-progress';
+import { sessionMinutes } from '@/lib/session-time';
 
 /** A finished session: what was planned, what was done, loads, RPE and notes. */
 export default function SessionDetailScreen() {
@@ -24,7 +27,10 @@ export default function SessionDetailScreen() {
   const id = Number(useLocalSearchParams<{ id: string }>().id);
   const session = useSession(id);
   const sets = useSessionSets(id);
+  // While leaving after a delete, so the "was deleted" message doesn't flash.
+  const [deleting, setDeleting] = useState(false);
 
+  if (deleting) return null;
   if (session === null) {
     return (
       <Screen>
@@ -34,10 +40,7 @@ export default function SessionDetailScreen() {
   }
   if (!session || !sets) return null;
 
-  const minutes =
-    session.startedAt && session.endedAt
-      ? (new Date(session.endedAt).getTime() - new Date(session.startedAt).getTime()) / 60000
-      : session.plannedMinutes;
+  const minutes = sessionMinutes(session);
 
   const remove = () =>
     Alert.alert('Delete this session?', 'Its logged sets are deleted too, so they no longer count towards load suggestions.', [
@@ -46,8 +49,9 @@ export default function SessionDetailScreen() {
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
-          await deleteSession(db, id);
-          router.back();
+          setDeleting(true);
+          if (await attempt(() => deleteSession(db, id), 'Couldn’t delete it')) router.back();
+          else setDeleting(false);
         },
       },
     ]);

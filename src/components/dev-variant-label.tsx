@@ -1,13 +1,10 @@
-import * as Application from 'expo-application';
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Spacing } from '@/constants/theme';
+import { isDevVariant } from '@/lib/dev-variant';
 
 const DEV_COLOR = '#E8590C';
-
-// The installed app's ID rather than `__DEV__`, which a development build loses when it runs an EAS update.
-const isDevVariant = Application.applicationId === 'com.hogos.cruxwork.dev';
 
 /**
  * A "DEV" label in the development build, so it can't be mistaken for preview or production. It

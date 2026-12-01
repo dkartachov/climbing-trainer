@@ -49,6 +49,10 @@ Run lint, typecheck and tests before declaring any task done.
   tested; keep the beginner and injury tests passing.
 - Schema changes go in a new entry at the end of `MIGRATIONS` in `src/db/schema.ts`. Never edit a
   migration that has shipped.
+- Every database write goes through `write` (`src/db/write.ts`) and names the tables it changes: it
+  queues writes and refreshes the screens after the commit. A write outside it leaves screens stale.
+- Wrap saves started by a tap in `attempt` (`src/lib/attempt.ts`), so a failure is shown.
+- Don't call `new Date()` in a render (React Compiler caches it): use `useToday`.
 - Database tests run against real SQL through `src/test-utils/sqlite.ts` (Node's `node:sqlite`).
 - Import `ScrollView`/`FlatList` from `@/components/scroll-view`, not `react-native` (lint enforces it).
 - Use the app's own components (`Text`, `Button`, `Card`, `Chip`, `Screen`…) and theme tokens from

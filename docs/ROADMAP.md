@@ -66,6 +66,7 @@ dev build. Already in the build:
 - [x] Profile: grade scales, max grades, experience, body weight, ranked goals, areas to go easy on
 - [x] First-launch onboarding (profile → first gym)
 - [x] Theme preference (system / light / dark)
+- [x] Dev tools in Profile (dev app only): replay setup, erase all data
 
 ### M7 — Progression `[x]`
 - [x] Load suggestions from the last logged session of each exercise (`src/lib/progression.ts`)
@@ -83,12 +84,17 @@ dev build. Already in the build:
 
 ## In progress
 
-- **Not yet run on a device.** M1–M7 were written in one session without a dev build: lint,
-  typecheck, unit tests (generator, grades, database, session progress) pass, the JS bundle builds
-  (`expo export --platform android`) and `expo prebuild` produces a valid Android project, but no
-  screen has been seen on a phone yet. First thing after the dev build: walk through onboarding →
+- **Bug-fix pass of 2026-11-30, to check on a device.** The owner's first use turned up stale screens;
+  a review found 18 more problems and all were fixed in JS (no new dev build). Lint, typecheck and
+  unit tests pass, but the fixes haven't been seen on a phone. Check: adding and switching gyms
+  refreshes every screen; Save session → Back goes to Train; "Start session" with one in progress
+  asks; the gym editor asks before discarding; typing and holding ± for loads; the keyboard doesn't
+  cover Notes. Also still to look at: whether tab screens have too much space at the bottom
+  (`BottomTabInset` plus the native tabs' own inset), and whether the DEVELOPMENT label covers the
+  header buttons.
+- Full walk-through to tick off: onboarding →
   add gym → start session → preview (regenerate / swap / remove / ± sets) → checklist → finish →
-  history, and fix layout issues. Then tick this off.
+  history, and fix layout issues.
 - No UI tests yet (`@testing-library/react-native` is installed). Worth adding for the gym editor
   and the checklist once the screens are confirmed on device.
 
@@ -114,3 +120,15 @@ Otherwise pick the next unchecked item above.
   `eas init`. Replaces the earlier plan to keep the placeholder until the Play submission.
 - 2026-11-30 — Display name is "CruxWork"; identifiers stay lowercase `cruxwork`. Likely Play Store title:
   "CruxWork: Climbing Trainer".
+- 2026-11-30 — Writes go through one queue that refreshes screens after the commit, instead of SQLite's
+  change events, which fire before a transaction commits and left screens with old data.
+- 2026-11-30 — Leftover time never adds maximal finger work: one exercise in the fingers block, at most
+  one maximal-for-fingers exercise in any block. Sessions run short instead and the preview says so.
+  (Max hangs and then limit bouldering in the climbing block stay, as the template intends.)
+- 2026-11-30 — Limit bouldering needs a year of climbing, like board limit bouldering. Both are timed as
+  3 attempts with 3 min rests per problem (was 5 attempts in 5 min).
+- 2026-11-30 — Starting a session while one is in progress asks: resume, finish or discard. A forgotten
+  session (over 90 min idle and 90 min past its plan) ends at its last logged set.
+- 2026-11-30 — Grades keep their exact index when the scale is switched (migration 2).
+- 2026-11-30 — Rope-only gyms get route grades through `routeOffset`; the offsets are our own rough
+  equivalents of the boulder ones, so adjust them if they feel off.

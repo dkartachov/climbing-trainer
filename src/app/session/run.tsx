@@ -9,17 +9,20 @@ import { BlockHeader } from '@/components/block-header';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Icon } from '@/components/icon';
+import { LoadInput } from '@/components/load-input';
 import { PressableScale } from '@/components/pressable-scale';
 import { ScrollView } from '@/components/scroll-view';
-import { Stepper } from '@/components/stepper';
+import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
 import { TimeSplitBar } from '@/components/time-split-bar';
 import { Radius, Spacing } from '@/constants/theme';
 import { getExercise } from '@/data/exercises';
 import { GOAL_TEMPLATES } from '@/data/goals';
 import { useSession, useSessionSets } from '@/db/hooks';
-import { saveSet, type Session, type SessionSet } from '@/db/sessions';
+import { clearSets, saveSets, type Session, type SessionSet } from '@/db/sessions';
+import { useKeyboardOverlap } from '@/hooks/use-keyboard-overlap';
 import { useTheme } from '@/hooks/use-theme';
+import { attempt } from '@/lib/attempt';
 import { formatClock } from '@/lib/format';
 import { describeDose } from '@/lib/generator/dose';
 import { routineSeconds } from '@/lib/generator/generate';
@@ -31,18 +34,27 @@ import { currentItem, finishedBlocks, isItemFinished, isItemSkipped, setCount, s
 
 /** The session checklist: one exercise at a time, tick sets, log loads. */
 export default function RunScreen() {
-  useKeepAwake();
   const id = Number(useLocalSearchParams<{ id: string }>().id);
   const session = useSession(id);
   const sets = useSessionSets(id);
 
-  if (!session || !sets) return null;
+  if (session === undefined || !sets) return null;
+  if (session?.status !== 'active') {
+    return (
+      <Screen tab title="Session over">
+        <Text color="textSecondary">This session is no longer in progress.</Text>
+        <Button label="Back to Train" onPress={() => router.dismissTo('/')} />
+      </Screen>
+    );
+  }
   return <Checklist session={session} sets={sets} />;
 }
 
 function Checklist({ session, sets }: { session: Session; sets: SessionSet[] }) {
+  useKeepAwake();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const { ref, overlap } = useKeyboardOverlap();
   const { plan } = session;
   const current = currentItem(plan, sets);
   // An item the user tapped open; otherwise the current one is open.
@@ -52,7 +64,10 @@ function Checklist({ session, sets }: { session: Session; sets: SessionSet[] }) 
   const finish = () => router.push({ pathname: '/session/finish', params: { id: session.id } });
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.background }]}>
+    <View
+      ref={ref}
+      collapsable={false}
+      style={[styles.root, { backgroundColor: theme.background, paddingBottom: overlap }]}>
       <View style={[styles.header, { paddingTop: insets.top + Spacing.md, borderBottomColor: theme.border }]}>
         <View style={styles.headerRow}>
           <View style={styles.flex}>
@@ -71,7 +86,7 @@ function Checklist({ session, sets }: { session: Session; sets: SessionSet[] }) 
         />
       </View>
 
-      <ScrollView contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + Spacing.xxl }]}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + Spacing.xxl }]}>
         {plan.blocks.map((block, b) => (
           <View key={b} style={styles.block}>
             <BlockHeader role={block.role} />
@@ -174,15 +189,31 @@ function OpenItem({
   const logged = setsFor(sets, blockIndex, itemIndex);
   const count = setCount(session.plan, blockIndex, itemIndex);
   const lastLoad = [...logged].reverse().find((s) => s.loadKg !== null)?.loadKg;
-  const [load, setLoad] = useState<number>(lastLoad ?? item.targetLoad ?? 0);
+  // An added weight starts at bodyweight (0); a weight held stays empty until it's entered.
+  const [load, setLoad] = useState<number | null>(lastLoad ?? item.targetLoad ?? (exercise.load === 'added' ? 0 : null));
 
-  const write = (setIndex: number, done: boolean) =>
-    saveSet(db, session.id, { blockIndex, itemIndex, setIndex, exerciseId: exercise.id, done, loadKg: exercise.load && done ? load : null });
+  const toLog = (setIndex: number, done: boolean): SessionSet => ({
+    blockIndex,
+    itemIndex,
+    setIndex,
+    exerciseId: exercise.id,
+    done,
+    loadKg: exercise.load && done ? load : null,
+  });
 
+  /** Ticks a set, or puts a ticked one back to to-do. */
   const toggle = (setIndex: number) => {
-    const done = !logged.find((s) => s.setIndex === setIndex)?.done;
-    if (done) haptic.select();
-    write(setIndex, done);
+    if (logged.find((s) => s.setIndex === setIndex)?.done) {
+      void attempt(() => clearSets(db, session.id, { blockIndex, itemIndex, setIndex }));
+    } else {
+      haptic.select();
+      void attempt(() => saveSets(db, session.id, [toLog(setIndex, true)]));
+    }
+  };
+
+  /** Puts a finished item back to to-do, e.g. when it was ticked or skipped by mistake. */
+  const reset = async () => {
+    if (await attempt(() => clearSets(db, session.id, { blockIndex, itemIndex }))) onCollapse();
   };
 
   /**
@@ -190,15 +221,17 @@ function OpenItem({
    * sets not ticked are recorded as missed ("Skip", or "Next" after ticking some).
    */
   const finishItem = async (allDone: boolean) => {
-    if (allDone) haptic.success();
-    for (let s = 0; s < count; s++) {
+    const missing = Array.from({ length: count }, (_, s) => s).filter((s) => {
       const existing = logged.find((l) => l.setIndex === s);
-      if (allDone ? !existing?.done : !existing) await write(s, allDone);
-    }
+      return allDone ? !existing?.done : !existing;
+    });
+    if (!(await attempt(() => saveSets(db, session.id, missing.map((s) => toLog(s, allDone)))))) return;
+    if (allDone) haptic.success();
     onCollapse();
   };
 
   const anyDone = logged.some((s) => s.done);
+  const finished = isItemFinished(session.plan, sets, blockIndex, itemIndex);
 
   return (
     <Card highlighted style={styles.open}>
@@ -228,13 +261,7 @@ function OpenItem({
             {exercise.load === 'added' ? 'Added weight' : 'Weight'}
             {item.targetLoad !== undefined ? ` (suggested ${formatLoad(item.targetLoad, exercise.load)})` : ''}
           </Text>
-          <Stepper
-            label="Load"
-            display={formatLoad(load, exercise.load)}
-            onDecrement={() => setLoad((l) => l - 1)}
-            onIncrement={() => setLoad((l) => l + 1)}
-            canDecrement={exercise.load === 'added' || load > 0}
-          />
+          <LoadInput kind={exercise.load} value={load} onChange={setLoad} />
         </View>
       )}
 
@@ -272,7 +299,11 @@ function OpenItem({
       )}
 
       <View style={styles.buttons}>
-        <Button label="Skip" variant="secondary" style={styles.flex} onPress={() => finishItem(false)} />
+        {finished ? (
+          <Button label="Redo" variant="secondary" style={styles.flex} accessibilityHint="Puts every set back to to-do" onPress={reset} />
+        ) : (
+          <Button label="Skip" variant="secondary" style={styles.flex} onPress={() => finishItem(false)} />
+        )}
         <Button
           label={exercise.dose.kind === 'sets' && anyDone ? 'Next' : 'Done, next'}
           style={styles.wide}

@@ -1,4 +1,4 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
@@ -14,6 +14,7 @@ import { EQUIPMENT, EQUIPMENT_CATEGORIES, GYM_PRESETS, type Equipment, type GymE
 import { useGym } from '@/db/hooks';
 import { deleteGym, saveGym, type Gym } from '@/db/gyms';
 import { useTheme } from '@/hooks/use-theme';
+import { attempt } from '@/lib/attempt';
 import { getCurrentGymId, setCurrentGymId } from '@/lib/current-gym';
 
 /** Creates a gym (`id` "new") or edits one. */
@@ -21,7 +22,10 @@ export default function GymScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const isNew = id === 'new';
   const gym = useGym(isNew ? null : Number(id));
+  // While leaving after a delete, so "no longer exists" doesn't flash.
+  const [deleted, setDeleted] = useState(false);
 
+  if (deleted) return null;
   if (!isNew && gym === undefined) return null;
   if (!isNew && gym === null) {
     return (
@@ -30,27 +34,55 @@ export default function GymScreen() {
       </Screen>
     );
   }
-  return <GymForm gym={isNew ? null : gym!} />;
+  return <GymForm gym={isNew ? null : gym!} onDeleted={() => setDeleted(true)} />;
 }
 
-function GymForm({ gym }: { gym: Gym | null }) {
+/** The form's contents as text, to tell whether anything changed. */
+function fingerprint(name: string, notes: string, equipment: GymEquipment) {
+  const entries = Object.entries(equipment).map(([key, options]) => [key, [...options].sort()] as const);
+  return JSON.stringify([name, notes, entries.sort(([a], [b]) => a.localeCompare(b))]);
+}
+
+function GymForm({ gym, onDeleted }: { gym: Gym | null; onDeleted: () => void }) {
   const db = useSQLiteContext();
   const [name, setName] = useState(gym?.name ?? '');
   const [notes, setNotes] = useState(gym?.notes ?? '');
   const [equipment, setEquipment] = useState<GymEquipment>(gym?.equipment ?? {});
   const [saving, setSaving] = useState(false);
+  // Saved or deleted, so leaving loses nothing.
+  const [leaving, setLeaving] = useState(false);
+  const [initial] = useState(() => fingerprint(name, notes, equipment));
   const canSave = name.trim().length > 0 && !saving;
+
+  const changed = fingerprint(name, notes, equipment) !== initial;
+  const allowLeaving = usePreventRemove(changed && !leaving, ({ repeat }) => {
+    Alert.alert('Discard changes?', 'This gym has changes that aren’t saved.', [
+      { text: 'Keep editing', style: 'cancel' },
+      {
+        text: 'Discard',
+        style: 'destructive',
+        onPress: () => {
+          setLeaving(true);
+          repeat();
+        },
+      },
+    ]);
+  });
+  const leave = () => {
+    setLeaving(true);
+    allowLeaving();
+    router.back();
+  };
 
   const save = async () => {
     setSaving(true);
-    try {
+    const saved = await attempt(async () => {
       const id = await saveGym(db, { name, notes, equipment }, gym?.id);
       // A new gym becomes the one you train at.
       if (!gym || getCurrentGymId() === null) setCurrentGymId(id);
-      router.back();
-    } finally {
-      setSaving(false);
-    }
+    });
+    if (saved) leave();
+    else setSaving(false);
   };
 
   const remove = () => {
@@ -61,8 +93,11 @@ function GymForm({ gym }: { gym: Gym | null }) {
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
-          await deleteGym(db, gym.id);
-          router.back();
+          const done = await attempt(async () => {
+            await deleteGym(db, gym.id);
+            onDeleted();
+          }, 'Couldn’t delete it');
+          if (done) leave();
         },
       },
     ]);

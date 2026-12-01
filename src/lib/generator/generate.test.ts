@@ -8,6 +8,8 @@ import {
   alternativesFor,
   generateRoutine,
   goalAvailability,
+  goalBlockers,
+  isMaximalForFingers,
   isSuitable,
   removeItem,
   routineSeconds,
@@ -115,6 +117,47 @@ describe('generateRoutine', () => {
     }
   });
 
+  it('never gives a first-year climber limit bouldering', () => {
+    for (let seed = 0; seed < 20; seed++) {
+      for (const goal of GOALS) {
+        const used = ids(generateRoutine(input({ profile: beginner, goal, seed })));
+        expect(used).not.toContain('limit_bouldering');
+        expect(used).not.toContain('board_limit');
+      }
+    }
+  });
+
+  it.each([
+    ['home', home],
+    ['full gym', fullGym],
+    ['hangboard only', { hangboard: [] } satisfies GymEquipment],
+  ])('never piles up finger work to fill time (%s)', (_, equipment) => {
+    for (const goal of GOALS) {
+      for (const minutes of DURATIONS) {
+        for (let seed = 0; seed < 5; seed++) {
+          const { blocks } = generateRoutine(input({ goal, minutes, seed, equipment }));
+          for (const block of blocks) {
+            if (block.role === 'fingers') expect(block.items).toHaveLength(1);
+            expect(block.items.filter((i) => isMaximalForFingers(getExercise(i.exerciseId)!)).length).toBeLessThanOrEqual(1);
+          }
+        }
+      }
+    }
+  });
+
+  it('never runs far over the time asked for', () => {
+    for (const equipment of [home, fullGym, { lead_wall: [], mat: [] } satisfies GymEquipment]) {
+      for (const goal of GOALS) {
+        for (const minutes of DURATIONS) {
+          for (let seed = 0; seed < 10; seed++) {
+            const actual = routineSeconds(generateRoutine(input({ goal, minutes, seed, equipment }))) / 60;
+            expect(actual).toBeLessThanOrEqual(minutes + Math.max(5, minutes * 0.1));
+          }
+        }
+      }
+    }
+  });
+
   it('leaves out exercises that strain an area to go easy on', () => {
     const profile = { ...advanced, avoid: ['fingers' as const] };
     for (let seed = 0; seed < 20; seed++) {
@@ -152,7 +195,34 @@ describe('generateRoutine', () => {
   });
 });
 
+describe('grades on ropes', () => {
+  const gradesAt = (equipment: GymEquipment, profile = advanced) =>
+    generateRoutine(input({ goal: 'endurance', equipment, profile })).blocks.flatMap((b) => b.items.flatMap((i) => (i.grade ? [i.grade] : [])));
+
+  it('are route grades at a gym without boulders', () => {
+    const grades = gradesAt({ lead_wall: [], mat: [] });
+    expect(grades.length).toBeGreaterThan(0);
+    expect(grades.some((g) => g.includes('V'))).toBe(false);
+  });
+
+  it('stay boulder grades where there are boulders', () => {
+    expect(gradesAt({ bouldering_wall: [], mat: [] }).every((g) => g.includes('V'))).toBe(true);
+  });
+});
+
 describe('goal availability and suggestion', () => {
+  it('says why a goal is not possible', () => {
+    const newcomer = { ...beginner, yearsClimbing: 0 };
+    expect(goalBlockers(home, newcomer).finger_strength).toBe('experience');
+    expect(goalBlockers(home, advanced).endurance).toBe('equipment');
+    expect(goalBlockers(home, { ...advanced, avoid: ['fingers'] }).finger_strength).toBe('avoid');
+    expect(goalBlockers(home, advanced).finger_strength).toBeNull();
+  });
+
+  it('suggests nothing when no goal is possible', () => {
+    expect(suggestGoal(advanced, goalAvailability({}, advanced), null)).toBeNull();
+  });
+
   it('needs a wall or board for climbing-based goals', () => {
     const available = goalAvailability({ pullup_bar: [], bands: [] } satisfies GymEquipment, advanced);
     expect(available.endurance).toBe(false);
@@ -182,7 +252,7 @@ describe('editing a routine', () => {
 
   it('swaps an item for about the same time', () => {
     const [alternative] = alternativesFor(routine, fingers, 0, fullGym, advanced);
-    const swapped = swapItem(routine, fingers, 0, alternative.id, advanced);
+    const swapped = swapItem(routine, fingers, 0, alternative.id, advanced, fullGym);
     expect(swapped.blocks[fingers].items[0].exerciseId).toBe(alternative.id);
     expect(Math.abs(routineSeconds(swapped) - routineSeconds(routine))).toBeLessThan(6 * 60);
   });

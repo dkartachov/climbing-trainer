@@ -11,6 +11,7 @@ import { Spacing } from '@/constants/theme';
 import { GOAL_TEMPLATES } from '@/data/goals';
 import { useDoneSessions } from '@/db/hooks';
 import { formatDay, formatDuration } from '@/lib/format';
+import { sessionMinutes } from '@/lib/session-time';
 
 export default function HistoryScreen() {
   const sessions = useDoneSessions();
@@ -29,10 +30,7 @@ export default function HistoryScreen() {
       {sessions && sessions.length > 0 && (
         <Card flush>
           {sessions.map((session, i) => {
-            const minutes =
-              session.startedAt && session.endedAt
-                ? (new Date(session.endedAt).getTime() - new Date(session.startedAt).getTime()) / 60000
-                : session.plannedMinutes;
+            const minutes = sessionMinutes(session);
             return (
               <ListRow
                 key={session.id}

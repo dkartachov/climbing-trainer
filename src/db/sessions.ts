@@ -4,6 +4,9 @@ import { getExercise } from '@/data/exercises';
 import { GOALS, type GoalKey } from '@/data/types';
 import type { Routine } from '@/lib/generator/types';
 import { suggestLoad, type LastPerformance } from '@/lib/progression';
+import { sessionEnd } from '@/lib/session-time';
+
+import { write } from './write';
 
 export type SessionStatus = 'draft' | 'active' | 'done';
 
@@ -76,7 +79,7 @@ export async function createDraft(
   draft: { gymId: number; gymName: string; plan: Routine }
 ): Promise<number> {
   let id = 0;
-  await db.withExclusiveTransactionAsync(async (txn) => {
+  await write(['sessions'], () => db.withExclusiveTransactionAsync(async (txn) => {
     await txn.runAsync("DELETE FROM sessions WHERE status = 'draft'");
     const result = await txn.runAsync(
       `INSERT INTO sessions (gym_id, gym_name, goal, planned_minutes, status, plan, created_at)
@@ -89,12 +92,21 @@ export async function createDraft(
       new Date().toISOString()
     );
     id = result.lastInsertRowId;
-  });
+  }));
   return id;
 }
 
-export async function updatePlan(db: SQLiteDatabase, id: number, plan: Routine) {
-  await db.runAsync('UPDATE sessions SET plan = ? WHERE id = ?', JSON.stringify(plan), id);
+/** Changes a draft's plan as it is when the write runs, so quick changes never undo each other. */
+export async function updatePlan(
+  db: SQLiteDatabase,
+  id: number,
+  change: (plan: Routine) => Routine | Promise<Routine>
+) {
+  await write(['sessions'], async () => {
+    const session = await getSession(db, id);
+    if (session?.status !== 'draft') return;
+    await db.runAsync('UPDATE sessions SET plan = ? WHERE id = ?', JSON.stringify(await change(session.plan)), id);
+  });
 }
 
 export async function getSession(db: SQLiteDatabase, id: number): Promise<Session | null> {
@@ -110,12 +122,36 @@ export async function getActiveSession(db: SQLiteDatabase): Promise<Session | nu
   return row ? toSession(row) : null;
 }
 
-/** Starts a draft. Any other active session is finished as it stands, so there's only ever one. */
+/** When a session being finished now really ended (see `sessionEnd`), as an ISO timestamp. */
+async function endOf(db: SQLiteDatabase, session: Session, now: Date) {
+  const row = await db.getFirstAsync<{ last: string | null }>(
+    'SELECT MAX(logged_at) AS last FROM session_sets WHERE session_id = ?',
+    session.id
+  );
+  return sessionEnd({ ...session, lastLoggedAt: row?.last ?? null }, now).toISOString();
+}
+
+/**
+ * Starts a draft. Any other active session is finished as it stands, so there's only ever one; the
+ * Train screen asks what to do with it first.
+ */
 export async function startSession(db: SQLiteDatabase, id: number) {
-  const now = new Date().toISOString();
-  await db.withExclusiveTransactionAsync(async (txn) => {
-    await txn.runAsync("UPDATE sessions SET status = 'done', ended_at = ? WHERE status = 'active'", now);
-    await txn.runAsync("UPDATE sessions SET status = 'active', started_at = ? WHERE id = ?", now, id);
+  await write(['sessions'], async () => {
+    const now = new Date();
+    const other = await getActiveSession(db);
+    const otherEnd = other && (await endOf(db, other, now));
+    await db.withExclusiveTransactionAsync(async (txn) => {
+      await txn.runAsync(
+        "UPDATE sessions SET status = 'done', ended_at = ? WHERE status = 'active' AND id <> ?",
+        otherEnd,
+        id
+      );
+      await txn.runAsync(
+        "UPDATE sessions SET status = 'active', started_at = ? WHERE id = ? AND status = 'draft'",
+        now.toISOString(),
+        id
+      );
+    });
   });
 }
 
@@ -139,33 +175,72 @@ export async function getSets(db: SQLiteDatabase, sessionId: number): Promise<Se
 }
 
 export async function saveSet(db: SQLiteDatabase, sessionId: number, set: SessionSet) {
-  await db.runAsync(
-    `INSERT INTO session_sets (session_id, block_index, item_index, set_index, exercise_id, done, load_kg)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (session_id, block_index, item_index, set_index)
-     DO UPDATE SET exercise_id = excluded.exercise_id, done = excluded.done, load_kg = excluded.load_kg`,
-    sessionId,
-    set.blockIndex,
-    set.itemIndex,
-    set.setIndex,
-    set.exerciseId,
-    set.done ? 1 : 0,
-    set.loadKg
+  await saveSets(db, sessionId, [set]);
+}
+
+/** Logs sets of the session in progress; a finished session no longer changes. */
+export async function saveSets(db: SQLiteDatabase, sessionId: number, sets: SessionSet[]) {
+  const loggedAt = new Date().toISOString();
+  await write(['session_sets'], () =>
+    db.withExclusiveTransactionAsync(async (txn) => {
+      for (const set of sets) {
+        await txn.runAsync(
+          `INSERT INTO session_sets
+             (session_id, block_index, item_index, set_index, exercise_id, done, load_kg, logged_at)
+           SELECT id, ?, ?, ?, ?, ?, ?, ? FROM sessions WHERE id = ? AND status = 'active'
+           ON CONFLICT (session_id, block_index, item_index, set_index)
+           DO UPDATE SET exercise_id = excluded.exercise_id, done = excluded.done, load_kg = excluded.load_kg,
+             logged_at = excluded.logged_at`,
+          set.blockIndex,
+          set.itemIndex,
+          set.setIndex,
+          set.exerciseId,
+          set.done ? 1 : 0,
+          set.loadKg,
+          loggedAt,
+          sessionId
+        );
+      }
+    })
   );
 }
 
-export async function finishSession(db: SQLiteDatabase, id: number, rpe: number | null, notes: string) {
-  await db.runAsync(
-    "UPDATE sessions SET status = 'done', ended_at = COALESCE(ended_at, ?), rpe = ?, notes = ? WHERE id = ?",
-    new Date().toISOString(),
-    rpe,
-    notes,
-    id
+/** Puts one set back to to-do, or every set of an item when `setIndex` is left out. */
+export async function clearSets(
+  db: SQLiteDatabase,
+  sessionId: number,
+  { blockIndex, itemIndex, setIndex = null }: { blockIndex: number; itemIndex: number; setIndex?: number | null }
+) {
+  await write(['session_sets'], () =>
+    db.runAsync(
+      `DELETE FROM session_sets
+       WHERE session_id = ? AND block_index = ? AND item_index = ? AND set_index = COALESCE(?, set_index)
+         AND session_id IN (SELECT id FROM sessions WHERE status = 'active')`,
+      sessionId,
+      blockIndex,
+      itemIndex,
+      setIndex
+    )
   );
+}
+
+/** Finishes the session in progress. One already finished keeps its rating and notes. */
+export async function finishSession(db: SQLiteDatabase, id: number, rpe: number | null, notes: string) {
+  await write(['sessions'], async () => {
+    const session = await getSession(db, id);
+    if (session?.status !== 'active') return;
+    await db.runAsync(
+      "UPDATE sessions SET status = 'done', ended_at = ?, rpe = ?, notes = ? WHERE id = ?",
+      await endOf(db, session, new Date()),
+      rpe,
+      notes,
+      id
+    );
+  });
 }
 
 export async function deleteSession(db: SQLiteDatabase, id: number) {
-  await db.runAsync('DELETE FROM sessions WHERE id = ?', id);
+  await write(['sessions', 'session_sets'], () => db.runAsync('DELETE FROM sessions WHERE id = ?', id));
 }
 
 export async function listDoneSessions(db: SQLiteDatabase, limit = 200): Promise<Session[]> {
@@ -202,12 +277,16 @@ export async function lastGoal(db: SQLiteDatabase): Promise<GoalKey | null> {
 
 /** How an exercise went the last time it was done with a load: the input to `suggestLoad`. */
 export async function lastPerformance(db: SQLiteDatabase, exerciseId: string): Promise<LastPerformance | undefined> {
+  // A weight held of 0 kg means it wasn't entered; an added weight can be 0 (bodyweight) or less.
+  const weightHeld = getExercise(exerciseId)?.load === 'weight';
   const latest = await db.getFirstAsync<{ session_id: number; plan: string; block_index: number; item_index: number }>(
     `SELECT s.id AS session_id, s.plan, ss.block_index, ss.item_index
      FROM session_sets ss JOIN sessions s ON s.id = ss.session_id
      WHERE ss.exercise_id = ? AND ss.done = 1 AND ss.load_kg IS NOT NULL AND s.status = 'done'
+       AND (? = 0 OR ss.load_kg > 0)
      ORDER BY s.started_at DESC LIMIT 1`,
-    exerciseId
+    exerciseId,
+    weightHeld ? 1 : 0
   );
   if (!latest) return undefined;
   const sets = await db.getAllAsync<{ done: number; load_kg: number | null }>(
@@ -225,7 +304,7 @@ export async function lastPerformance(db: SQLiteDatabase, exerciseId: string): P
   }
   const done = sets.filter((s) => s.done === 1);
   return {
-    loads: done.flatMap((s) => (s.load_kg === null ? [] : [s.load_kg])),
+    loads: done.flatMap((s) => (s.load_kg === null || (weightHeld && s.load_kg <= 0) ? [] : [s.load_kg])),
     doneSets: done.length,
     plannedSets,
   };

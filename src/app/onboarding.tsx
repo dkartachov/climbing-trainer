@@ -13,6 +13,7 @@ import { listGyms } from '@/db/gyms';
 import { useProfile } from '@/db/hooks';
 import { saveProfile, type Profile } from '@/db/profile';
 import { useTheme } from '@/hooks/use-theme';
+import { attempt } from '@/lib/attempt';
 
 const STEPS = ['welcome', 'climbing', 'goals'] as const;
 
@@ -34,10 +35,14 @@ function Onboarding({ initial }: { initial: Profile }) {
       setStep(step + 1);
       return;
     }
-    await saveProfile(db, { ...profile, onboarded: true });
-    const gyms = await listGyms(db);
+    let hasGyms = false;
+    const saved = await attempt(async () => {
+      await saveProfile(db, { ...profile, onboarded: true });
+      hasGyms = (await listGyms(db)).length > 0;
+    });
+    if (!saved) return;
     router.replace('/');
-    if (gyms.length === 0) router.push({ pathname: '/gym/[id]', params: { id: 'new' } });
+    if (!hasGyms) router.push({ pathname: '/gym/[id]', params: { id: 'new' } });
   };
 
   const footer = (

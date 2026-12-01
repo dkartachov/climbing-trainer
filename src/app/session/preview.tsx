@@ -17,10 +17,12 @@ import { getGym } from '@/db/gyms';
 import { useSession } from '@/db/hooks';
 import { buildRoutine } from '@/db/routines';
 import { startSession, updatePlan } from '@/db/sessions';
+import { attempt } from '@/lib/attempt';
 import { formatDuration } from '@/lib/format';
 import { adjustItem, removeItem, routineSeconds } from '@/lib/generator/generate';
 import { newSeed } from '@/lib/generator/rng';
-import { blockSeconds, blockSplit } from '@/lib/routine-summary';
+import type { Routine } from '@/lib/generator/types';
+import { blockSeconds, blockSplit, lengthNote } from '@/lib/routine-summary';
 
 /** The generated routine, to tweak before starting. */
 export default function PreviewScreen() {
@@ -33,21 +35,37 @@ export default function PreviewScreen() {
   const { plan } = session;
   const total = routineSeconds(plan);
 
+  const tooShortOrLong = lengthNote(plan);
+  const notes = tooShortOrLong ? [...plan.notes, tooShortOrLong] : plan.notes;
+
   const regenerate = async () => {
-    if (session.gymId === null) return;
+    const { gymId } = session;
+    if (gymId === null) return;
     setBusy('regenerate');
-    try {
-      const gym = await getGym(db, session.gymId);
-      if (gym) await updatePlan(db, id, await buildRoutine(db, { gym, goal: plan.goal, minutes: plan.minutes, seed: newSeed() }));
-    } finally {
-      setBusy(null);
-    }
+    await attempt(async () => {
+      const gym = await getGym(db, gymId);
+      if (!gym) return;
+      const next = await buildRoutine(db, { gym, goal: plan.goal, minutes: plan.minutes, seed: newSeed() });
+      await updatePlan(db, id, () => next);
+    }, 'Couldn’t build a routine');
+    setBusy(null);
   };
 
   const start = async () => {
     setBusy('start');
-    await startSession(db, id);
-    router.replace({ pathname: '/session/run', params: { id } });
+    if (await attempt(() => startSession(db, id), 'Couldn’t start')) {
+      router.replace({ pathname: '/session/run', params: { id } });
+    } else {
+      setBusy(null);
+    }
+  };
+
+  /** Changes an item, unless a quick earlier tap already put another exercise in its place. */
+  const changeItem = (b: number, i: number, change: (current: Routine) => Routine) => {
+    const exerciseId = plan.blocks[b].items[i].exerciseId;
+    void attempt(() =>
+      updatePlan(db, id, (current) => (current.blocks[b]?.items[i]?.exerciseId === exerciseId ? change(current) : current))
+    );
   };
 
   return (
@@ -78,7 +96,7 @@ export default function PreviewScreen() {
           <TimeSplitBar blocks={blockSplit(plan)} accessibilityLabel="Time split by block" />
         </View>
 
-        {plan.notes.map((note) => (
+        {notes.map((note) => (
           <Card key={note} style={styles.note}>
             <Icon name="info" color="info" size={18} />
             <Text variant="small" style={styles.flex}>
@@ -95,13 +113,13 @@ export default function PreviewScreen() {
                 key={`${i}-${item.exerciseId}`}
                 item={item}
                 divider={i < block.items.length - 1}
-                onAdjust={(delta) => updatePlan(db, id, adjustItem(plan, b, i, delta))}
+                onAdjust={(delta) => changeItem(b, i, (current) => adjustItem(current, b, i, delta))}
                 onSwap={
                   session.gymId === null
                     ? undefined
                     : () => router.push({ pathname: '/session/swap', params: { id, block: b, item: i } })
                 }
-                onRemove={() => updatePlan(db, id, removeItem(plan, b, i))}
+                onRemove={() => changeItem(b, i, (current) => removeItem(current, b, i))}
               />
             ))}
           </Card>

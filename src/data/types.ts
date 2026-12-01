@@ -89,6 +89,8 @@ export type Exercise = {
   load?: 'added' | 'weight';
   /** Grade to aim for, relative to the user's max in that discipline (in index steps). */
   grade?: { discipline: Discipline; offset: readonly [number, number] };
+  /** For exercises with a boulder `grade` that also work on ropes: the target there, in route index steps. */
+  routeOffset?: readonly [number, number];
   /** Always included when its block is in the routine (e.g. the general warm-up). */
   always?: boolean;
   /** Position within its block when it matters (warm-up: general before climbing). Lower first. */

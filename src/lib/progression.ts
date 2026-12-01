@@ -12,6 +12,8 @@ import type { Routine } from './generator/types';
 /** Added weight (hangs, weighted pull-ups) or weight held (edge lifts, rows), in kg. */
 export const LOAD_STEP_KG = { added: 2, weight: 2 } as const;
 
+export type LoadKind = NonNullable<Exercise['load']>;
+
 export type LastPerformance = {
   /** Loads of the sets that were done, in kg. */
   loads: number[];
@@ -20,8 +22,11 @@ export type LastPerformance = {
 };
 
 export function suggestLoad(exercise: Exercise, last: LastPerformance | undefined): number | undefined {
-  if (!exercise.load || !last || last.loads.length === 0) return undefined;
-  const best = Math.max(...last.loads);
+  if (!exercise.load || !last) return undefined;
+  // A weight held of 0 kg was never entered; an added weight of 0 is bodyweight.
+  const loads = exercise.load === 'weight' ? last.loads.filter((kg) => kg > 0) : last.loads;
+  if (loads.length === 0) return undefined;
+  const best = Math.max(...loads);
   const step = last.doneSets >= last.plannedSets ? LOAD_STEP_KG[exercise.load] : 0;
   return Math.round((best + step) * 2) / 2;
 }
@@ -42,6 +47,24 @@ export function applyLoadSuggestions(routine: Routine, suggestions: Record<strin
       }),
     })),
   };
+}
+
+/** A load from text: null when empty (or 0 held), undefined when it isn't a number yet, like "-". */
+export function parseLoad(text: string, kind: LoadKind): number | null | undefined {
+  const cleaned = text.replace(/kg/i, '').replace(',', '.').replace('−', '-').trim();
+  if (cleaned === '') return null;
+  const value = Number(cleaned);
+  if (!Number.isFinite(value) || Math.abs(value) > 500) return undefined;
+  if (kind === 'weight' && value < 0) return undefined;
+  const rounded = Math.round(value * 10) / 10 || 0;
+  return kind === 'weight' && rounded === 0 ? null : rounded;
+}
+
+/** One step up or down. A weight held stops at "not entered"; an added weight goes below 0 (assistance). */
+export function stepLoad(current: number | null, delta: number, kind: LoadKind): number | null {
+  const next = (current ?? 0) + delta;
+  if (kind === 'weight' && next <= 0) return null;
+  return next;
 }
 
 /** "+14 kg", "−5 kg" (assistance), "12 kg". */

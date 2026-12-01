@@ -5,6 +5,7 @@
  * Safety gating (`requires`) follows the common guidance in Hörst, Anderson & Anderson and Lattice:
  * - Hangboarding: after about a year of regular climbing; feet-assisted or assisted hangs first.
  * - Weighted max hangs and minimum-edge hangs: about 2+ years climbing and bouldering ~V4 / 6B.
+ * - Limit bouldering, on a wall or a board: after about a year of regular climbing.
  * - Campus board: about 3+ years climbing, a year of structured training and ~V6 / 7A, and never
  *   while a finger or elbow injury is flagged.
  */
@@ -73,6 +74,7 @@ export const EXERCISES: readonly Exercise[] = [
     intensity: 1,
     dose: { kind: 'time', minutes: [6, 15] },
     grade: { discipline: 'boulder', offset: [-6, -2] },
+    routeOffset: [-9, -3],
     order: 2,
     instructions:
       'Start on jugs well below your level and build up gradually, finishing a couple of grades below your max. Big holds first, small crimps last.',
@@ -231,7 +233,8 @@ export const EXERCISES: readonly Exercise[] = [
     requires: { yearsClimbing: 1 },
     strain: { fingers: 'high', shoulder: 'moderate' },
     intensity: 3,
-    dose: { kind: 'sets', unit: 'problem, up to 5 attempts', sets: [2, 6], setSeconds: 300, restSeconds: 60 },
+    // Three attempts of about 30 s with 3 min between them.
+    dose: { kind: 'sets', unit: 'problem, up to 3 attempts', sets: [1, 5], setSeconds: 450, restSeconds: 180 },
     grade: { discipline: 'boulder', offset: [-1, 0] },
     instructions:
       'Short, powerful problems at your limit on the board. Rest about 3 minutes between attempts so every go is at full power. Stop when attempts get worse, not when you are tired.',
@@ -300,9 +303,11 @@ export const EXERCISES: readonly Exercise[] = [
     role: 'climbing',
     goals: { finger_strength: 0.9, power: 0.9, technique: 0.3 },
     equipment: BOULDER_WALLS,
+    requires: { yearsClimbing: 1 },
     strain: { fingers: 'high', shoulder: 'moderate' },
     intensity: 3,
-    dose: { kind: 'sets', unit: 'problem, up to 5 attempts', sets: [2, 5], setSeconds: 300, restSeconds: 60 },
+    // Three attempts of about 30 s with 3 min between them.
+    dose: { kind: 'sets', unit: 'problem, up to 3 attempts', sets: [1, 4], setSeconds: 450, restSeconds: 180 },
     grade: { discipline: 'boulder', offset: [-1, 0] },
     instructions:
       'Problems you are unlikely to flash. Rest 3 minutes between attempts. Work moves in isolation if needed, then link.',
@@ -360,6 +365,7 @@ export const EXERCISES: readonly Exercise[] = [
     intensity: 1,
     dose: { kind: 'time', minutes: [10, 30] },
     grade: { discipline: 'boulder', offset: [-6, -4] },
+    routeOffset: [-9, -6],
     instructions:
       'Climb continuously on easy terrain, traversing or laps, for the whole time. Only a light pump: you should be able to talk. Down-climb or traverse rather than stepping off.',
     sources: ['hague', 'horst'],
@@ -374,6 +380,7 @@ export const EXERCISES: readonly Exercise[] = [
     intensity: 1,
     dose: { kind: 'sets', unit: 'problem or route', sets: [6, 20], setSeconds: 60, restSeconds: 60 },
     grade: { discipline: 'boulder', offset: [-4, -2] },
+    routeOffset: [-6, -3],
     instructions: 'Lots of different moderate climbs, aiming for smooth, precise movement on each one.',
     sources: ['macleod', 'hague'],
   },
@@ -387,6 +394,7 @@ export const EXERCISES: readonly Exercise[] = [
     intensity: 1,
     dose: { kind: 'time', minutes: [6, 12] },
     grade: { discipline: 'boulder', offset: [-5, -3] },
+    routeOffset: [-7, -4],
     instructions:
       'Climb easy problems placing each foot without a sound and without readjusting. Look at every foothold until your foot is on it.',
     sources: ['hague', 'macleod'],
@@ -401,6 +409,7 @@ export const EXERCISES: readonly Exercise[] = [
     intensity: 1,
     dose: { kind: 'time', minutes: [6, 10] },
     grade: { discipline: 'boulder', offset: [-5, -3] },
+    routeOffset: [-7, -4],
     instructions:
       'Before grabbing each hold, hover your hand over it for 2 s. If you can’t hover, your body position isn’t balanced: adjust your feet and hips.',
     sources: ['hague'],
@@ -415,6 +424,7 @@ export const EXERCISES: readonly Exercise[] = [
     intensity: 1,
     dose: { kind: 'time', minutes: [6, 10] },
     grade: { discipline: 'boulder', offset: [-4, -2] },
+    routeOffset: [-6, -3],
     instructions:
       'Climb steep, easy problems keeping your arms straight whenever you can and moving with your legs and hips. Turn hips in to the wall for reaches.',
     sources: ['macleod', 'hague'],
@@ -769,6 +779,7 @@ export const EXERCISES: readonly Exercise[] = [
     intensity: 1,
     dose: { kind: 'time', minutes: [3, 8] },
     grade: { discipline: 'boulder', offset: [-6, -4] },
+    routeOffset: [-9, -6],
     instructions: 'A few very easy climbs to flush the forearms.',
     sources: ['horst'],
   },

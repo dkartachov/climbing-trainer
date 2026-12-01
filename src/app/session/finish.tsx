@@ -10,6 +10,7 @@ import { Section } from '@/components/section';
 import { TextField } from '@/components/text-field';
 import { Spacing } from '@/constants/theme';
 import { deleteSession, finishSession } from '@/db/sessions';
+import { attempt } from '@/lib/attempt';
 import { haptic } from '@/lib/haptics';
 
 const RPE_HINTS: Record<number, string> = {
@@ -27,11 +28,18 @@ export default function FinishScreen() {
   const id = Number(useLocalSearchParams<{ id: string }>().id);
   const [rpe, setRpe] = useState<number | null>(null);
   const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const save = async () => {
+    setSaving(true);
+    if (!(await attempt(() => finishSession(db, id, rpe, notes.trim())))) {
+      setSaving(false);
+      return;
+    }
     haptic.success();
-    await finishSession(db, id, rpe, notes.trim());
-    router.dismissTo({ pathname: '/history/[id]', params: { id } });
+    // Close the checklist under this screen too, so Back from the summary goes to Train.
+    router.dismissTo('/');
+    router.push({ pathname: '/history/[id]', params: { id } });
   };
 
   const discard = () =>
@@ -41,8 +49,7 @@ export default function FinishScreen() {
         text: 'Discard',
         style: 'destructive',
         onPress: async () => {
-          await deleteSession(db, id);
-          router.dismissTo('/');
+          if (await attempt(() => deleteSession(db, id), 'Couldn’t discard it')) router.dismissTo('/');
         },
       },
     ]);
@@ -51,8 +58,8 @@ export default function FinishScreen() {
     <Screen
       footer={
         <>
-          <Button label="Save session" size="large" onPress={save} />
-          <Button label="Discard session" variant="ghost" onPress={discard} />
+          <Button label="Save session" size="large" busy={saving} onPress={save} />
+          <Button label="Discard session" variant="ghost" disabled={saving} onPress={discard} />
         </>
       }>
       <Section title="How hard was it?" aside={rpe ? `RPE ${rpe}${RPE_HINTS[rpe] ? ` · ${RPE_HINTS[rpe]}` : ''}` : 'RPE'} footnote="1 is very easy, 10 is all you had.">

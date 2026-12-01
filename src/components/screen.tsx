@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomTabInset, Spacing } from '@/constants/theme';
+import { useKeyboardOverlap } from '@/hooks/use-keyboard-overlap';
 import { useTheme } from '@/hooks/use-theme';
 
 import { ScrollView } from './scroll-view';
@@ -27,9 +28,13 @@ type ScreenProps = {
 export function Screen({ title, eyebrow, headerAction, footer, tab = false, gap = Spacing.xl, children }: ScreenProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const { ref, overlap } = useKeyboardOverlap();
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.background }]}>
+    <View
+      ref={ref}
+      collapsable={false}
+      style={[styles.root, { backgroundColor: theme.background, paddingBottom: overlap }]}>
       <ScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
@@ -62,7 +67,7 @@ export function Screen({ title, eyebrow, headerAction, footer, tab = false, gap 
         <View
           style={[
             styles.footer,
-            { paddingBottom: insets.bottom + Spacing.lg, borderTopColor: theme.border, backgroundColor: theme.background },
+            { paddingBottom: (overlap > 0 ? 0 : insets.bottom) + Spacing.lg, borderTopColor: theme.border, backgroundColor: theme.background },
           ]}>
           {footer}
         </View>

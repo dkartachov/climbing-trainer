@@ -4,7 +4,7 @@ import { Spacing } from '@/constants/theme';
 import { scalesFor, type Discipline } from '@/data/grades';
 import { GOAL_TEMPLATES } from '@/data/goals';
 import { BODY_AREAS, BODY_AREA_LABELS, GOALS, type GoalKey } from '@/data/types';
-import { convertGrade, type Profile } from '@/db/profile';
+import { withGrade, withScale, type Profile } from '@/db/profile';
 import { formatYears } from '@/lib/format';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -15,7 +15,8 @@ import { Section } from './section';
 import { Stepper } from './stepper';
 import { Text } from './text';
 
-type FieldsProps = { profile: Profile; onChange: (profile: Profile) => void };
+/** `onChange` gets a change to apply to the latest profile, so quick taps don't undo each other. */
+type FieldsProps = { profile: Profile; onChange: (update: (profile: Profile) => Profile) => void };
 
 /** Scale and hardest grade for bouldering and routes. */
 export function GradeFields({ profile, onChange }: FieldsProps) {
@@ -33,16 +34,8 @@ function GradeField({ discipline, label, profile, onChange }: FieldsProps & { di
   const scales = scalesFor(discipline);
   const scale = scales.find((s) => s.key === scaleKey) ?? scales[0];
 
-  const setScale = (key: string) => {
-    const converted = convertGrade(discipline, grade, scaleKey, key);
-    onChange(
-      discipline === 'boulder'
-        ? { ...profile, boulderScale: key, boulderGrade: converted }
-        : { ...profile, routeScale: key, routeGrade: converted }
-    );
-  };
-  const setGrade = (label: string | null) =>
-    onChange(discipline === 'boulder' ? { ...profile, boulderGrade: label } : { ...profile, routeGrade: label });
+  const setScale = (key: string) => onChange((p) => withScale(p, discipline, key));
+  const setGrade = (label: string | null) => onChange((p) => withGrade(p, discipline, label));
 
   return (
     <View style={styles.field}>
@@ -72,8 +65,8 @@ export function ExperienceFields({ profile, onChange }: FieldsProps) {
         <Stepper
           label="Years climbing"
           display={formatYears(profile.yearsClimbing)}
-          onDecrement={() => onChange({ ...profile, yearsClimbing: Math.max(0, profile.yearsClimbing - (profile.yearsClimbing <= 2 ? 0.5 : 1)) })}
-          onIncrement={() => onChange({ ...profile, yearsClimbing: profile.yearsClimbing + (profile.yearsClimbing < 2 ? 0.5 : 1) })}
+          onDecrement={() => onChange((p) => ({ ...p, yearsClimbing: Math.max(0, p.yearsClimbing - (p.yearsClimbing <= 2 ? 0.5 : 1)) }))}
+          onIncrement={() => onChange((p) => ({ ...p, yearsClimbing: Math.min(80, p.yearsClimbing + (p.yearsClimbing < 2 ? 0.5 : 1)) }))}
           canDecrement={profile.yearsClimbing > 0}
         />
       </Row>
@@ -81,17 +74,20 @@ export function ExperienceFields({ profile, onChange }: FieldsProps) {
         <Stepper
           label="Years of structured training"
           display={formatYears(profile.yearsTraining)}
-          onDecrement={() => onChange({ ...profile, yearsTraining: Math.max(0, profile.yearsTraining - 0.5) })}
-          onIncrement={() => onChange({ ...profile, yearsTraining: profile.yearsTraining + 0.5 })}
+          onDecrement={() => onChange((p) => ({ ...p, yearsTraining: Math.max(0, p.yearsTraining - 0.5) }))}
+          onIncrement={() => onChange((p) => ({ ...p, yearsTraining: Math.min(80, p.yearsTraining + 0.5) }))}
           canDecrement={profile.yearsTraining > 0}
         />
       </Row>
       <Row label="Body weight">
+        {profile.bodyWeightKg !== null && (
+          <IconButton icon="close" label="Clear body weight" variant="plain" onPress={() => onChange((p) => ({ ...p, bodyWeightKg: null }))} />
+        )}
         <Stepper
           label="Body weight"
           display={profile.bodyWeightKg === null ? 'Not set' : `${profile.bodyWeightKg} kg`}
-          onDecrement={() => onChange({ ...profile, bodyWeightKg: profile.bodyWeightKg === null ? 70 : Math.max(30, profile.bodyWeightKg - 1) })}
-          onIncrement={() => onChange({ ...profile, bodyWeightKg: profile.bodyWeightKg === null ? 70 : Math.min(200, profile.bodyWeightKg + 1) })}
+          onDecrement={() => onChange((p) => ({ ...p, bodyWeightKg: p.bodyWeightKg === null ? 70 : Math.max(30, p.bodyWeightKg - 1) }))}
+          onIncrement={() => onChange((p) => ({ ...p, bodyWeightKg: p.bodyWeightKg === null ? 70 : Math.min(200, p.bodyWeightKg + 1) }))}
         />
       </Row>
     </Section>
@@ -113,13 +109,16 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 export function GoalFields({ profile, onChange }: FieldsProps) {
   const theme = useTheme();
   const others = GOALS.filter((g) => !profile.goals.includes(g));
-  const move = (index: number, delta: number) => {
-    const goals = [...profile.goals];
-    const [goal] = goals.splice(index, 1);
-    goals.splice(index + delta, 0, goal);
-    onChange({ ...profile, goals });
-  };
-  const remove = (goal: GoalKey) => onChange({ ...profile, goals: profile.goals.filter((g) => g !== goal) });
+  const move = (goal: GoalKey, delta: number) =>
+    onChange((p) => {
+      const index = p.goals.indexOf(goal);
+      if (index === -1) return p;
+      const goals = p.goals.filter((g) => g !== goal);
+      goals.splice(Math.max(0, index + delta), 0, goal);
+      return { ...p, goals };
+    });
+  const add = (goal: GoalKey) => onChange((p) => (p.goals.includes(goal) ? p : { ...p, goals: [...p.goals, goal] }));
+  const remove = (goal: GoalKey) => onChange((p) => ({ ...p, goals: p.goals.filter((g) => g !== goal) }));
 
   return (
     <Section title="Goals" footnote="Ranked. Sessions suggest your top goal, or the next one if you trained it last time.">
@@ -132,13 +131,13 @@ export function GoalFields({ profile, onChange }: FieldsProps) {
             <Text variant="body" style={styles.flex}>
               {GOAL_TEMPLATES[goal].label}
             </Text>
-            <IconButton icon="keyboard_arrow_up" label={`Move ${GOAL_TEMPLATES[goal].label} up`} variant="plain" disabled={i === 0} onPress={() => move(i, -1)} />
+            <IconButton icon="keyboard_arrow_up" label={`Move ${GOAL_TEMPLATES[goal].label} up`} variant="plain" disabled={i === 0} onPress={() => move(goal, -1)} />
             <IconButton
               icon="keyboard_arrow_down"
               label={`Move ${GOAL_TEMPLATES[goal].label} down`}
               variant="plain"
               disabled={i === profile.goals.length - 1}
-              onPress={() => move(i, 1)}
+              onPress={() => move(goal, 1)}
             />
             <IconButton icon="close" label={`Remove ${GOAL_TEMPLATES[goal].label}`} variant="plain" onPress={() => remove(goal)} />
           </View>
@@ -147,7 +146,7 @@ export function GoalFields({ profile, onChange }: FieldsProps) {
       {others.length > 0 && (
         <View style={styles.wrap}>
           {others.map((goal) => (
-            <Chip key={goal} label={`+ ${GOAL_TEMPLATES[goal].label}`} size="small" selected={false} onPress={() => onChange({ ...profile, goals: [...profile.goals, goal] })} />
+            <Chip key={goal} label={`+ ${GOAL_TEMPLATES[goal].label}`} size="small" selected={false} onPress={() => add(goal)} />
           ))}
         </View>
       )}
@@ -170,7 +169,7 @@ export function AvoidFields({ profile, onChange }: FieldsProps) {
               size="small"
               selected={selected}
               onPress={() =>
-                onChange({ ...profile, avoid: selected ? profile.avoid.filter((a) => a !== area) : [...profile.avoid, area] })
+                onChange((p) => ({ ...p, avoid: p.avoid.includes(area) ? p.avoid.filter((a) => a !== area) : [...p.avoid, area] }))
               }
             />
           );

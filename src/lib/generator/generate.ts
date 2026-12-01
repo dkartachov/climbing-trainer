@@ -8,10 +8,11 @@
  *    or have nothing available.
  * 3. Fill each block: exercises marked `always`, then a weighted random pick favouring the goal and
  *    penalising what was done recently, sized set by set to fill the block's time.
- * 4. Top up any time left over (blocks at their maximum) on the main blocks.
+ * 4. Top up any time left over (blocks at their maximum) on the main blocks, but never with more
+ *    maximal finger or power work: such a session runs short instead.
  */
 import { EXERCISES, getExercise } from '@/data/exercises';
-import type { GymEquipment } from '@/data/equipment';
+import type { EquipmentKey, GymEquipment } from '@/data/equipment';
 import { GOAL_TEMPLATES, type Slot } from '@/data/goals';
 import { gradeRangeLabel } from '@/data/grades';
 import { BLOCK_ROLE_LABELS, GOALS, type BlockRole, type Exercise, type GoalKey } from '@/data/types';
@@ -19,6 +20,9 @@ import { BLOCK_ROLE_LABELS, GOALS, type BlockRole, type Exercise, type GoalKey }
 import { amountForSeconds, amountRange, doseSeconds } from './dose';
 import { createRng, weightedIndex, type Rng } from './rng';
 import type { GenerateInput, Routine, RoutineBlock, RoutineItem, TrainingProfile } from './types';
+
+const BOULDER_WALLS: readonly EquipmentKey[] = ['bouldering_wall', 'spray_wall', 'standard_board'];
+const ROPE_WALLS: readonly EquipmentKey[] = ['top_rope', 'auto_belay', 'lead_wall', 'treadwall'];
 
 /** Weight for a goal an exercise doesn't list. */
 const BASE_GOAL_WEIGHT = 0.15;
@@ -54,26 +58,48 @@ export function eligibleExercises(equipment: GymEquipment, profile: TrainingProf
   return EXERCISES.filter((e) => hasEquipment(e, equipment) && isSuitable(e, profile));
 }
 
-/** Which goals this gym and climber can do: a goal needs something for each of its main blocks. */
-export function goalAvailability(equipment: GymEquipment, profile: TrainingProfile): Record<GoalKey, boolean> {
-  const eligible = eligibleExercises(equipment, profile);
-  const result = {} as Record<GoalKey, boolean>;
+/** Why a goal isn't possible: the gym lacks equipment, or the climber's level or "go easy on" areas rule it out. */
+export type GoalBlocker = 'equipment' | 'experience' | 'avoid';
+
+/** What stops each goal, or null when it's possible: a goal needs something for each of its main blocks. */
+export function goalBlockers(equipment: GymEquipment, profile: TrainingProfile): Record<GoalKey, GoalBlocker | null> {
+  const here = EXERCISES.filter((e) => hasEquipment(e, equipment));
+  const fitProfile: TrainingProfile = { ...profile, avoid: [] };
+
+  const blockerFor = (role: BlockRole): GoalBlocker | null => {
+    const inRole = here.filter((e) => e.role === role);
+    if (inRole.some((e) => isSuitable(e, profile))) return null;
+    if (inRole.length === 0) return 'equipment';
+    return inRole.some((e) => isSuitable(e, fitProfile)) ? 'avoid' : 'experience';
+  };
+
+  const result = {} as Record<GoalKey, GoalBlocker | null>;
   for (const goal of GOALS) {
-    result[goal] = GOAL_TEMPLATES[goal].slots
+    const blockers = GOAL_TEMPLATES[goal].slots
       .filter((slot) => !slot.optional && slot.role !== 'warmup')
-      .every((slot) => eligible.some((e) => e.role === slot.role));
+      .map((slot) => blockerFor(slot.role));
+    result[goal] = (['equipment', 'experience', 'avoid'] as const).find((b) => blockers.includes(b)) ?? null;
   }
   return result;
 }
 
-/** The goal to suggest: the highest-ranked available one not trained in the last session. */
+/** Which goals this gym and climber can do. */
+export function goalAvailability(equipment: GymEquipment, profile: TrainingProfile): Record<GoalKey, boolean> {
+  const blockers = goalBlockers(equipment, profile);
+  return Object.fromEntries(GOALS.map((goal) => [goal, blockers[goal] === null])) as Record<GoalKey, boolean>;
+}
+
+/**
+ * The goal to suggest: the highest-ranked available one not trained in the last session, or null
+ * when none is available.
+ */
 export function suggestGoal(
   profile: TrainingProfile,
   available: Record<GoalKey, boolean>,
   lastGoal: GoalKey | null
-): GoalKey {
+): GoalKey | null {
   const ranked = [...profile.goals, ...GOALS.filter((g) => !profile.goals.includes(g))].filter((g) => available[g]);
-  return ranked.find((g) => g !== lastGoal) ?? ranked[0] ?? 'technique';
+  return ranked.find((g) => g !== lastGoal) ?? ranked[0] ?? null;
 }
 
 function weightFor(exercise: Exercise, goal: GoalKey, recent: string[][]) {
@@ -82,15 +108,29 @@ function weightFor(exercise: Exercise, goal: GoalKey, recent: string[][]) {
   return Math.max(0.01, affinity) * RECENT_PENALTY ** times;
 }
 
-function gradeFor(exercise: Exercise, profile: TrainingProfile): string | undefined {
+/** The grade to aim for: on boulders when the gym has them, otherwise on routes for exercises that work on both. */
+function gradeFor(exercise: Exercise, profile: TrainingProfile, equipment: GymEquipment): string | undefined {
   if (!exercise.grade) return undefined;
-  const { discipline, offset } = exercise.grade;
+  const onRoutes =
+    exercise.routeOffset !== undefined &&
+    ROPE_WALLS.some((wall) => equipment[wall] !== undefined) &&
+    (profile.boulderIndex === null || !BOULDER_WALLS.some((wall) => equipment[wall] !== undefined));
+  const { discipline, offset } =
+    onRoutes && exercise.routeOffset ? { discipline: 'route' as const, offset: exercise.routeOffset } : exercise.grade;
   const max = discipline === 'boulder' ? profile.boulderIndex : profile.routeIndex;
   if (max === null) return undefined;
   const scale = discipline === 'boulder' ? profile.boulderScale : profile.routeScale;
   const floor = discipline === 'boulder' ? -1 : 0;
   return gradeRangeLabel(discipline, scale, Math.max(floor, max + offset[0]), Math.max(floor, max + offset[1]));
 }
+
+/** Maximal finger work (max hangs, campusing, limit bouldering): at most one such exercise in a block. */
+export function isMaximalForFingers(exercise: Exercise): boolean {
+  return exercise.strain.fingers === 'high';
+}
+
+/** Blocks that never get more exercises than their template says, however much time is left. */
+const CAPPED_ROLES: readonly BlockRole[] = ['fingers', 'power'];
 
 /** Blocks of hard work, where an exercise must actually serve the goal (no max hangs in an endurance session). */
 const FOCUSED_ROLES: readonly BlockRole[] = ['fingers', 'power', 'climbing', 'strength'];
@@ -103,8 +143,13 @@ function candidatesFor(role: BlockRole, eligible: Exercise[], goal: GoalKey) {
   return relevant.length > 0 ? relevant : inRole;
 }
 
-export function makeItem(exercise: Exercise, amount: number, profile: TrainingProfile): RoutineItem {
-  const grade = gradeFor(exercise, profile);
+export function makeItem(
+  exercise: Exercise,
+  amount: number,
+  profile: TrainingProfile,
+  equipment: GymEquipment
+): RoutineItem {
+  const grade = gradeFor(exercise, profile, equipment);
   return grade ? { exerciseId: exercise.id, amount, grade } : { exerciseId: exercise.id, amount };
 }
 
@@ -174,7 +219,8 @@ function fillSlot(slot: Slot, seconds: number, candidates: Exercise[], input: Ge
   while (chosen.length < slot.items && pool.length > 0) {
     // Only exercises whose minimum still fits. If none does and the block is empty, the shortest
     // one, so a short block isn't left empty.
-    let fits = pool.filter((e) => used + minSeconds(e) <= seconds);
+    const maximalTaken = chosen.some((c) => isMaximalForFingers(c.exercise));
+    let fits = pool.filter((e) => used + minSeconds(e) <= seconds && !(maximalTaken && isMaximalForFingers(e)));
     if (fits.length === 0 && chosen.length === 0) {
       const shortest = Math.min(...pool.map(minSeconds));
       fits = pool.filter((e) => minSeconds(e) === shortest);
@@ -200,8 +246,8 @@ function growToFit(items: { exercise: Exercise; amount: number }[], seconds: num
       const [, max] = amountRange(item.exercise.dose);
       if (item.amount >= max) continue;
       const extra = doseSeconds(item.exercise.dose, item.amount + 1) - doseSeconds(item.exercise.dose, item.amount);
-      // Allow going over by up to half a step, so long sets still get added when they nearly fit.
-      if (total() + extra / 2 <= seconds) {
+      // Allow going over by up to half a step (2 min at most), so a set that nearly fits still gets added.
+      if (total() + Math.max(extra / 2, extra - 120) <= seconds) {
         item.amount++;
         grew = true;
       }
@@ -264,7 +310,13 @@ export function generateRoutine(input: GenerateInput): Routine {
     for (const f of main) {
       if (target - total() <= TOP_UP_SECONDS) break;
       const taken = new Set(filled.flatMap((x) => x.items.map((it) => it.exercise.id)));
-      const pool = candidatesFor(f.slot.role, eligible, input.goal).filter((e) => !taken.has(e.id));
+      if (CAPPED_ROLES.includes(f.slot.role) && f.items.length >= f.slot.items) continue;
+      const pool = candidatesFor(f.slot.role, eligible, input.goal).filter(
+        (e) =>
+          !taken.has(e.id) &&
+          !isMaximalForFingers(e) &&
+          doseSeconds(e.dose, amountRange(e.dose)[0]) <= target - total()
+      );
       if (pool.length === 0) continue;
       const picked = pool[weightedIndex(pool.map((e) => weightFor(e, input.goal, input.recent)), rng)];
       const item = { exercise: picked, amount: amountRange(picked.dose)[0] };
@@ -275,13 +327,13 @@ export function generateRoutine(input: GenerateInput): Routine {
     }
     if (!added) break;
   }
-  if (target - total() > 60) growToFit(filled.flatMap((f) => f.items), target - total() + total());
+  if (target - total() > 60) growToFit(filled.flatMap((f) => f.items), target);
 
   const blocks: RoutineBlock[] = filled
     .filter((f) => f.items.length > 0)
     .map((f) => ({
       role: f.slot.role,
-      items: f.items.map(({ exercise, amount }) => makeItem(exercise, amount, input.profile)),
+      items: f.items.map(({ exercise, amount }) => makeItem(exercise, amount, input.profile, input.equipment)),
     }));
 
   return { goal: input.goal, minutes: input.minutes, seed: input.seed, blocks, notes };
@@ -299,8 +351,12 @@ export function alternativesFor(
   const current = block?.items[itemIndex];
   if (!current) return [];
   const inRoutine = new Set(routine.blocks.flatMap((b) => b.items.map((i) => i.exerciseId)));
+  const maximalTaken = block.items.some((item, i) => {
+    const exercise = getExercise(item.exerciseId);
+    return i !== itemIndex && exercise !== undefined && isMaximalForFingers(exercise);
+  });
   return eligibleExercises(equipment, profile)
-    .filter((e) => e.role === block.role && !inRoutine.has(e.id))
+    .filter((e) => e.role === block.role && !inRoutine.has(e.id) && !(maximalTaken && isMaximalForFingers(e)))
     .sort((a, b) => (b.goals[routine.goal] ?? BASE_GOAL_WEIGHT) - (a.goals[routine.goal] ?? BASE_GOAL_WEIGHT));
 }
 
@@ -310,14 +366,15 @@ export function swapItem(
   blockIndex: number,
   itemIndex: number,
   exerciseId: string,
-  profile: TrainingProfile
+  profile: TrainingProfile,
+  equipment: GymEquipment
 ): Routine {
   const replacement = getExercise(exerciseId);
   const old = routine.blocks[blockIndex]?.items[itemIndex];
   const oldExercise = old && getExercise(old.exerciseId);
   if (!replacement || !old || !oldExercise) return routine;
   const seconds = doseSeconds(oldExercise.dose, old.amount);
-  const item = makeItem(replacement, amountForSeconds(replacement.dose, seconds), profile);
+  const item = makeItem(replacement, amountForSeconds(replacement.dose, seconds), profile, equipment);
   return {
     ...routine,
     blocks: routine.blocks.map((block, b) =>

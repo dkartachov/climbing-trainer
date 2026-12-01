@@ -12,22 +12,25 @@ import { Section } from '@/components/section';
 import { Text } from '@/components/text';
 import { Radius, Spacing } from '@/constants/theme';
 import { DURATIONS, GOAL_LIST } from '@/data/goals';
-import type { GoalKey } from '@/data/types';
+import { GOALS, type GoalKey } from '@/data/types';
 import { useGyms, useProfile } from '@/db/hooks';
 import { toTrainingProfile } from '@/db/profile';
 import { buildRoutine } from '@/db/routines';
 import { createDraft, lastGoal } from '@/db/sessions';
 import { useTheme } from '@/hooks/use-theme';
+import { attempt } from '@/lib/attempt';
 import { resolveCurrentGym, useCurrentGymId } from '@/lib/current-gym';
-import { goalAvailability, suggestGoal } from '@/lib/generator/generate';
+import { goalBlockers, suggestGoal, type GoalBlocker } from '@/lib/generator/generate';
 import { newSeed } from '@/lib/generator/rng';
 import { haptic } from '@/lib/haptics';
-import { storedSetting } from '@/lib/stored-setting';
+import { lastMinutes } from '@/lib/last-minutes';
 
-const lastMinutes = storedSetting<number>('lastSessionMinutes', 60, (s) => {
-  const n = Number(s);
-  return DURATIONS.some((d) => d === n) ? n : null;
-});
+/** Why a focus can't be picked, under its name. */
+const BLOCKER_LABELS: Record<GoalBlocker, string> = {
+  equipment: 'Needs more equipment',
+  experience: 'Unlocks with experience',
+  avoid: 'Strains a “go easy on” area',
+};
 
 /** Pick the gym, focus and time, then build a routine to preview. */
 export default function NewSessionScreen() {
@@ -56,24 +59,37 @@ export default function NewSessionScreen() {
   }
 
   const training = toTrainingProfile(profile);
-  const available = goalAvailability(gym.equipment, training);
+  const blockers = goalBlockers(gym.equipment, training);
+  const available = Object.fromEntries(GOALS.map((g) => [g, blockers[g] === null])) as Record<GoalKey, boolean>;
   const suggested = suggestGoal(training, available, previous);
   const chosen = goal !== null && available[goal] ? goal : suggested;
 
   const build = async () => {
+    if (chosen === null) return;
     setBuilding(true);
-    try {
+    let id = 0;
+    const built = await attempt(async () => {
       lastMinutes.set(minutes);
       const plan = await buildRoutine(db, { gym, goal: chosen, minutes, seed: newSeed() });
-      const id = await createDraft(db, { gymId: gym.id, gymName: gym.name, plan });
-      router.replace({ pathname: '/session/preview', params: { id } });
-    } finally {
-      setBuilding(false);
-    }
+      id = await createDraft(db, { gymId: gym.id, gymName: gym.name, plan });
+    }, 'Couldn’t build a routine');
+    if (built) router.replace({ pathname: '/session/preview', params: { id } });
+    else setBuilding(false);
   };
 
+  const suggestedNote = previous
+    ? `Suggested from your goals; last session was ${GOAL_LIST.find((g) => g.key === previous)?.label.toLowerCase()}.`
+    : 'Suggested from your goals.';
+  const experienceNote = GOALS.some((g) => blockers[g] === 'experience')
+    ? 'Your experience and grades in Profile unlock more.'
+    : null;
+  const focusNote =
+    chosen === null
+      ? ['No focus is possible here yet. Add equipment to this gym, or check your Profile.']
+      : [goal === null ? suggestedNote : null, experienceNote].filter((note) => note !== null);
+
   return (
-    <Screen footer={<Button label="Build my routine" icon="refresh" size="large" busy={building} onPress={build} />}>
+    <Screen footer={<Button label="Build my routine" icon="refresh" size="large" busy={building} disabled={chosen === null} onPress={build} />}>
       <Card onPress={() => router.push('/gym-picker')} style={styles.gym} accessibilityLabel={`Gym: ${gym.name}. Change`}>
         <Icon name="location_on" color="tint" size={20} />
         <Text variant="bodyStrong" style={styles.flex}>
@@ -86,23 +102,18 @@ export default function NewSessionScreen() {
 
       <Section
         title="Focus"
-        footnote={
-          goal === null
-            ? previous
-              ? `Suggested from your goals; last session was ${GOAL_LIST.find((g) => g.key === previous)?.label.toLowerCase()}.`
-              : 'Suggested from your goals.'
-            : undefined
-        }>
+        footnote={focusNote.length > 0 ? focusNote.join(' ') : undefined}>
         <View style={styles.grid}>
           {GOAL_LIST.map((g) => {
             const selected = g.key === chosen;
-            const disabled = !available[g.key];
+            const blocker = blockers[g.key];
+            const disabled = blocker !== null;
             return (
               <PressableScale
                 key={g.key}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: selected, disabled }}
-                accessibilityLabel={`${g.label}. ${disabled ? 'Not possible with this gym’s equipment' : g.blurb}`}
+                accessibilityLabel={`${g.label}. ${blocker ? BLOCKER_LABELS[blocker] : g.blurb}`}
                 disabled={disabled}
                 onPress={() => {
                   haptic.select();
@@ -118,7 +129,7 @@ export default function NewSessionScreen() {
                 ]}>
                 <Text variant="bodyStrong">{g.label}</Text>
                 <Text variant="caption" color="textSecondary">
-                  {disabled ? 'Needs more equipment' : g.blurb}
+                  {blocker ? BLOCKER_LABELS[blocker] : g.blurb}
                 </Text>
               </PressableScale>
             );

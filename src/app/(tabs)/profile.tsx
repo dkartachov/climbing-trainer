@@ -3,13 +3,15 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { StyleSheet, View } from 'react-native';
 
 import { Chip } from '@/components/chip';
+import { DevTools } from '@/components/dev-tools';
 import { AvoidFields, ExperienceFields, GoalFields, GradeFields } from '@/components/profile-fields';
 import { Screen } from '@/components/screen';
 import { Section } from '@/components/section';
 import { Text } from '@/components/text';
 import { Spacing } from '@/constants/theme';
 import { useProfile } from '@/db/hooks';
-import { saveProfile, type Profile } from '@/db/profile';
+import { updateProfile, type Profile } from '@/db/profile';
+import { attempt } from '@/lib/attempt';
 import { setThemePreference, THEME_PREFERENCES, THEME_PREFERENCE_LABELS, useThemePreference } from '@/lib/theme-preference';
 
 /** The climber's profile, saved as it changes, and app settings. */
@@ -19,7 +21,7 @@ export default function ProfileScreen() {
   const theme = useThemePreference();
 
   if (!profile) return null;
-  const change = (next: Profile) => saveProfile(db, next);
+  const change = (update: (profile: Profile) => Profile) => void attempt(() => updateProfile(db, update));
 
   return (
     <Screen tab title="Profile" gap={Spacing.xxl}>
@@ -43,6 +45,7 @@ export default function ProfileScreen() {
           Version {Application.nativeApplicationVersion ?? 'dev'}
         </Text>
       </Section>
+      <DevTools />
     </Screen>
   );
 }

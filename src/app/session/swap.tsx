@@ -10,6 +10,7 @@ import { useGym, useProfile, useSession } from '@/db/hooks';
 import { toTrainingProfile } from '@/db/profile';
 import { withLoadSuggestions } from '@/db/routines';
 import { updatePlan } from '@/db/sessions';
+import { attempt } from '@/lib/attempt';
 import { describeDose, amountForSeconds, itemSeconds } from '@/lib/generator/dose';
 import { alternativesFor, swapItem } from '@/lib/generator/generate';
 import { haptic } from '@/lib/haptics';
@@ -47,9 +48,12 @@ export default function SwapScreen() {
               divider={i < alternatives.length - 1}
               onPress={async () => {
                 haptic.select();
-                const swapped = swapItem(session.plan, blockIndex, itemIndex, exercise.id, training);
-                await updatePlan(db, id, await withLoadSuggestions(db, swapped));
-                router.back();
+                const swapped = await attempt(() =>
+                  updatePlan(db, id, (plan) =>
+                    withLoadSuggestions(db, swapItem(plan, blockIndex, itemIndex, exercise.id, training, gym.equipment))
+                  )
+                );
+                if (swapped) router.back();
               }}
             />
           ))}

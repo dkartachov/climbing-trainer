@@ -12,12 +12,14 @@ type IconButtonProps = {
   /** Read by screen readers: what the button does. */
   label: string;
   onPress: () => void;
+  onLongPress?: () => void;
+  onPressOut?: () => void;
   disabled?: boolean;
   /** `plain` has no background, for headers. */
   variant?: 'filled' | 'plain';
 };
 
-export function IconButton({ icon, label, onPress, disabled = false, variant = 'filled' }: IconButtonProps) {
+export function IconButton({ icon, label, onPress, onLongPress, onPressOut, disabled = false, variant = 'filled' }: IconButtonProps) {
   const theme = useTheme();
   return (
     <PressableScale
@@ -31,6 +33,8 @@ export function IconButton({ icon, label, onPress, disabled = false, variant = '
         haptic.tap();
         onPress();
       }}
+      onLongPress={onLongPress}
+      onPressOut={onPressOut}
       style={[
         styles.button,
         { backgroundColor: variant === 'filled' ? theme.surfaceRaised : 'transparent', opacity: disabled ? 0.4 : 1 },

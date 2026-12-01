@@ -4,12 +4,17 @@ import { gradeIndex, gradeLabel, getScale, type Discipline } from '@/data/grades
 import { BODY_AREAS, GOALS, type BodyArea, type GoalKey } from '@/data/types';
 import type { TrainingProfile } from '@/lib/generator/types';
 
+import { write } from './write';
+
 export type Profile = {
   boulderScale: string;
   routeScale: string;
   /** Grade labels in the chosen scales, or null if not climbed / not known. */
   boulderGrade: string | null;
   routeGrade: string | null;
+  /** The exact difficulty behind each label, kept when switching to a scale with fewer grades. */
+  boulderIndex: number | null;
+  routeIndex: number | null;
   yearsClimbing: number;
   yearsTraining: number;
   bodyWeightKg: number | null;
@@ -23,6 +28,8 @@ export const DEFAULT_PROFILE: Profile = {
   routeScale: 'french',
   boulderGrade: null,
   routeGrade: null,
+  boulderIndex: null,
+  routeIndex: null,
   yearsClimbing: 0,
   yearsTraining: 0,
   bodyWeightKg: null,
@@ -36,6 +43,8 @@ type ProfileRow = {
   route_scale: string;
   boulder_grade: string | null;
   route_grade: string | null;
+  boulder_index: number | null;
+  route_index: number | null;
   years_climbing: number;
   years_training: number;
   body_weight_kg: number | null;
@@ -62,6 +71,8 @@ export async function getProfile(db: SQLiteDatabase): Promise<Profile> {
     routeScale: getScale('route', row.route_scale).key,
     boulderGrade: row.boulder_grade,
     routeGrade: row.route_grade,
+    boulderIndex: row.boulder_index,
+    routeIndex: row.route_index,
     yearsClimbing: row.years_climbing,
     yearsTraining: row.years_training,
     bodyWeightKg: row.body_weight_kg,
@@ -71,14 +82,25 @@ export async function getProfile(db: SQLiteDatabase): Promise<Profile> {
   };
 }
 
+/** Changes the profile as it is when the write runs, so quick changes never undo each other. */
+export async function updateProfile(db: SQLiteDatabase, change: (profile: Profile) => Profile) {
+  await write(['profile'], async () => writeProfile(db, change(await getProfile(db))));
+}
+
 export async function saveProfile(db: SQLiteDatabase, profile: Profile) {
+  await updateProfile(db, () => profile);
+}
+
+async function writeProfile(db: SQLiteDatabase, profile: Profile) {
   await db.runAsync(
-    `INSERT INTO profile (id, boulder_scale, route_scale, boulder_grade, route_grade, years_climbing,
+    `INSERT INTO profile (id, boulder_scale, route_scale, boulder_grade, route_grade, boulder_index, route_index,
+       years_climbing,
        years_training, body_weight_kg, goals, avoid, onboarded)
-     VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET
        boulder_scale = excluded.boulder_scale, route_scale = excluded.route_scale,
        boulder_grade = excluded.boulder_grade, route_grade = excluded.route_grade,
+       boulder_index = excluded.boulder_index, route_index = excluded.route_index,
        years_climbing = excluded.years_climbing, years_training = excluded.years_training,
        body_weight_kg = excluded.body_weight_kg, goals = excluded.goals, avoid = excluded.avoid,
        onboarded = excluded.onboarded`,
@@ -86,6 +108,8 @@ export async function saveProfile(db: SQLiteDatabase, profile: Profile) {
     profile.routeScale,
     profile.boulderGrade,
     profile.routeGrade,
+    profile.boulderIndex,
+    profile.routeIndex,
     profile.yearsClimbing,
     profile.yearsTraining,
     profile.bodyWeightKg,
@@ -95,17 +119,42 @@ export async function saveProfile(db: SQLiteDatabase, profile: Profile) {
   );
 }
 
-/** The same grade in another scale (nearest label), for when the user switches scales. */
-export function convertGrade(discipline: Discipline, label: string | null, from: string, to: string): string | null {
+/** The exact difficulty of the profile's grade, or null when it has none. */
+export function profileIndex(profile: Profile, discipline: Discipline): number | null {
+  const [scale, label, index] =
+    discipline === 'boulder'
+      ? [profile.boulderScale, profile.boulderGrade, profile.boulderIndex]
+      : [profile.routeScale, profile.routeGrade, profile.routeIndex];
   if (label === null) return null;
-  const index = gradeIndex(discipline, from, label);
-  return index === null ? null : gradeLabel(discipline, to, index);
+  // The stored index counts only while it still reads as the label (older profiles have none).
+  if (index !== null && gradeLabel(discipline, scale, index) === label) return index;
+  return gradeIndex(discipline, scale, label);
+}
+
+/** Sets a grade by its label in the current scale. */
+export function withGrade(profile: Profile, discipline: Discipline, label: string | null): Profile {
+  const scale = discipline === 'boulder' ? profile.boulderScale : profile.routeScale;
+  const index = label === null ? null : gradeIndex(discipline, scale, label);
+  // A label of another scale (the scale was just switched) is ignored.
+  if (label !== null && index === null) return profile;
+  return discipline === 'boulder'
+    ? { ...profile, boulderGrade: label, boulderIndex: index }
+    : { ...profile, routeGrade: label, routeIndex: index };
+}
+
+/** Switches scale, showing the same difficulty as the new scale's nearest grade. */
+export function withScale(profile: Profile, discipline: Discipline, scale: string): Profile {
+  const index = profileIndex(profile, discipline);
+  const label = index === null ? null : gradeLabel(discipline, scale, index);
+  return discipline === 'boulder'
+    ? { ...profile, boulderScale: scale, boulderGrade: label, boulderIndex: index }
+    : { ...profile, routeScale: scale, routeGrade: label, routeIndex: index };
 }
 
 export function toTrainingProfile(profile: Profile): TrainingProfile {
   return {
-    boulderIndex: profile.boulderGrade ? gradeIndex('boulder', profile.boulderScale, profile.boulderGrade) : null,
-    routeIndex: profile.routeGrade ? gradeIndex('route', profile.routeScale, profile.routeGrade) : null,
+    boulderIndex: profileIndex(profile, 'boulder'),
+    routeIndex: profileIndex(profile, 'route'),
     boulderScale: profile.boulderScale,
     routeScale: profile.routeScale,
     yearsClimbing: profile.yearsClimbing,

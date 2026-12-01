@@ -72,6 +72,13 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX session_sets_exercise ON session_sets (exercise_id);
   `,
+  // When each set was logged, so a forgotten session can end at its last one. And the difficulty
+  // index behind each grade label, so switching scales back and forth doesn't change the grade.
+  `
+  ALTER TABLE session_sets ADD COLUMN logged_at TEXT;
+  ALTER TABLE profile ADD COLUMN boulder_index REAL;
+  ALTER TABLE profile ADD COLUMN route_index REAL;
+  `,
 ];
 
 /** The `user_version` of a fully migrated database. */

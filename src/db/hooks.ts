@@ -7,8 +7,7 @@ import { getProfile } from './profile';
 import { getActiveSession, getSession, getSets, listDoneSessions, statsSince } from './sessions';
 import { useDbQuery } from './use-db-query';
 
-const GYM_TABLES = ['gyms', 'gym_equipment'];
-const SESSION_TABLES = ['sessions', 'session_sets'];
+const GYM_TABLES = ['gyms', 'gym_equipment'] as const;
 
 export function useGyms() {
   return useDbQuery(listGyms, GYM_TABLES);
@@ -44,7 +43,7 @@ export function useDoneSessions() {
 
 /** Sessions and minutes trained in the last 7 days. */
 export function useWeekStats() {
-  return useDbQuery(weekStats, SESSION_TABLES);
+  return useDbQuery(weekStats, ['sessions']);
 }
 
 function weekStats(db: SQLiteDatabase) {
